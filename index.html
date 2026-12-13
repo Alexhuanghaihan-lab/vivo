@@ -65,6 +65,8 @@
 
       <div id="tagBar" class="tagbar" hidden></div>
 
+      <div id="boardBar" class="boardbar" hidden></div>
+
       <div id="listStat" class="list-stat"></div>
 
       <ul id="noteList" class="note-list"></ul>
@@ -91,6 +93,7 @@
         <div id="calGrid" class="cal-grid"></div>
         <div class="cal-agenda-head">
           <span id="calAgendaTitle"></span>
+          <button id="btnExpandDay" class="mini-btn" type="button">放大查看</button>
         </div>
         <ul id="calAgenda" class="cal-agenda"></ul>
       </div>
@@ -103,9 +106,17 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
         </button>
         <input id="editTitle" class="title-input" type="text" placeholder="标题" autocomplete="off">
+        <button id="btnPin" class="icon-btn pin-btn" type="button" title="置顶" aria-label="置顶这条笔记">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v5"/></svg>
+        </button>
       </div>
 
       <textarea id="editBody" class="body-input" placeholder="开始输入…"></textarea>
+
+      <div class="field-row">
+        <label>板块</label>
+        <div id="boardPick" class="board-pick" role="radiogroup" aria-label="选择板块"></div>
+      </div>
 
       <div class="field-row">
         <label for="editTags">标签</label>
@@ -116,6 +127,19 @@
         <label for="editRemind">提醒</label>
         <input id="editRemind" type="datetime-local">
         <button id="btnClearRemind" class="mini-btn" type="button">取消提醒</button>
+      </div>
+      <div class="field-row">
+        <label for="editLead">提前</label>
+        <select id="editLead" class="lead-select">
+          <option value="0">准时提醒</option>
+          <option value="5">提前 5 分钟</option>
+          <option value="10">提前 10 分钟</option>
+          <option value="15">提前 15 分钟</option>
+          <option value="30">提前 30 分钟</option>
+          <option value="60">提前 1 小时</option>
+          <option value="120">提前 2 小时</option>
+          <option value="1440">提前 1 天</option>
+        </select>
       </div>
       <p id="remindHint" class="hint remind-hint"></p>
 
@@ -182,6 +206,21 @@
       <p class="hint" id="envState"></p>
       <input id="importFile" type="file" accept="application/json,.json" hidden>
     </div>
+  </div>
+</section>
+
+<!-- ============ 当日日程·放大查看 ============ -->
+<div id="dayMask" class="sheet-mask" hidden></div>
+<section id="daySheet" class="sheet day-sheet" hidden aria-label="当日日程">
+  <div class="sheet-head">
+    <h2 id="dayTitle">当日日程</h2>
+    <button id="btnCloseDay" class="icon-btn" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="sheet-body day-body">
+    <ul id="dayList" class="cal-agenda day-agenda"></ul>
+    <button id="btnAddDay" class="primary-btn" type="button">在此日新建日程</button>
   </div>
 </section>
 

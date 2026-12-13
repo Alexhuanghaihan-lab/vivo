@@ -4,7 +4,7 @@
    注意：Supabase 的跨域请求不会被本 Service Worker 接管。
    ========================================================================== */
 
-var CACHE_VERSION = 'jianji-v5';
+var CACHE_VERSION = 'jianji-v6';
 var CACHE_NAME = 'jianji-cache-' + CACHE_VERSION;
 
 // 需要预缓存的静态资源（保证离线可用）

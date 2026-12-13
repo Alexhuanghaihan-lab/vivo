@@ -62,6 +62,28 @@
 
   var THEME_COLOR = { light: '#ffffff', dark: '#17181c' };
 
+  // 板块（分类）：给不同事项打不同颜色，用于列表与日历辨识
+  var BOARDS = [
+    { id: 'work', name: '工作', color: '#2f6bff' },
+    { id: 'life', name: '生活', color: '#22c55e' },
+    { id: 'study', name: '学习', color: '#8b5cf6' },
+    { id: 'event', name: '重要', color: '#ef4444' },
+    { id: 'other', name: '其他', color: '#f59e0b' }
+  ];
+  var BOARD_MAP = {};
+  BOARDS.forEach(function (b) { BOARD_MAP[b.id] = b; });
+
+  function boardOf(id) { return (id && BOARD_MAP[id]) || null; }
+
+  // 提醒提前量（分钟）
+  function leadLabel(min) {
+    min = Number(min) || 0;
+    if (min <= 0) return '准时';
+    if (min < 60) return '提前 ' + min + ' 分钟';
+    if (min < 1440) return '提前 ' + (min / 60) + ' 小时';
+    return '提前 ' + (min / 1440) + ' 天';
+  }
+
   var $ = function (id) { return document.getElementById(id); };
 
   var el = {
@@ -73,6 +95,7 @@
     emptyState: $('emptyState'),
     listStat: $('listStat'),
     tagBar: $('tagBar'),
+    boardBar: $('boardBar'),
     searchInput: $('searchInput'),
     btnClearSearch: $('btnClearSearch'),
     searchRow: $('searchRow'),
@@ -85,6 +108,7 @@
     calGrid: $('calGrid'),
     calAgendaTitle: $('calAgendaTitle'),
     calAgenda: $('calAgenda'),
+    btnExpandDay: $('btnExpandDay'),
     statusBar: $('statusBar'),
     statusText: $('statusText'),
     statusTime: $('statusTime'),
@@ -95,7 +119,10 @@
     editTitle: $('editTitle'),
     editBody: $('editBody'),
     editTags: $('editTags'),
+    boardPick: $('boardPick'),
     editRemind: $('editRemind'),
+    editLead: $('editLead'),
+    btnPin: $('btnPin'),
     btnClearRemind: $('btnClearRemind'),
     remindHint: $('remindHint'),
     editMeta: $('editMeta'),
@@ -105,6 +132,12 @@
     sheet: $('sheet'),
     sheetMask: $('sheetMask'),
     btnCloseSheet: $('btnCloseSheet'),
+    daySheet: $('daySheet'),
+    dayMask: $('dayMask'),
+    dayTitle: $('dayTitle'),
+    dayList: $('dayList'),
+    btnCloseDay: $('btnCloseDay'),
+    btnAddDay: $('btnAddDay'),
     cloudState: $('cloudState'),
     notifyState: $('notifyState'),
     envState: $('envState'),
@@ -137,6 +170,7 @@
     editingId: null,
     query: '',
     activeTag: '',
+    activeBoard: '',      // 按板块筛选列表
     account: '',          // 已登录手机号
     secret: '',           // 已登录密码（仅存本机，用于自动登录）
     userKey: '',
@@ -278,6 +312,9 @@
       title: typeof raw.title === 'string' ? raw.title : '',
       body: typeof raw.body === 'string' ? raw.body : '',
       tags: Array.isArray(raw.tags) ? raw.tags.filter(Boolean).slice(0, 12) : [],
+      cat: boardOf(raw.cat) ? raw.cat : '',
+      lead: Number(raw.lead) > 0 ? Number(raw.lead) : 0,
+      pinned: !!raw.pinned,
       created_at: created,
       updated_at: raw.updated_at || created,
       remind_at: raw.remind_at || null,
@@ -290,7 +327,7 @@
   function createNote() {
     var now = nowISO();
     return {
-      id: uuid(), title: '', body: '', tags: [],
+      id: uuid(), title: '', body: '', tags: [], cat: '', lead: 0, pinned: false,
       created_at: now, updated_at: now,
       remind_at: null, remind_fired: false, deleted: false, dirty: true
     };
@@ -446,7 +483,7 @@
      ====================================================================== */
 
   function noteToRow(n) {
-    var plain = JSON.stringify({ title: n.title, body: n.body, tags: n.tags });
+    var plain = JSON.stringify({ title: n.title, body: n.body, tags: n.tags, cat: n.cat || '', lead: n.lead || 0, pinned: !!n.pinned });
     return encryptContent(plain).then(function (cipher) {
       return {
         id: n.id,
@@ -468,6 +505,9 @@
       title: content.title || '',
       body: content.body || '',
       tags: Array.isArray(content.tags) ? content.tags : [],
+      cat: boardOf(content.cat) ? content.cat : '',
+      lead: Number(content.lead) > 0 ? Number(content.lead) : 0,
+      pinned: !!content.pinned,
       created_at: row.created_at || nowISO(),
       updated_at: row.updated_at || row.created_at || nowISO(),
       remind_at: row.remind_at || null,
@@ -697,12 +737,19 @@
     });
   }
 
+  // 实际提醒时刻 = 事项时间 - 提前量（分钟）
+  function remindTime(n) {
+    var t = Date.parse(n.remind_at);
+    if (isNaN(t)) return NaN;
+    return t - (Number(n.lead) || 0) * 60000;
+  }
+
   function checkReminders() {
     var now = Date.now();
     var changed = false;
     state.notes.forEach(function (n) {
       if (n.deleted || !n.remind_at || n.remind_fired) return;
-      var t = Date.parse(n.remind_at);
+      var t = remindTime(n);
       if (isNaN(t) || t > now) return;
       n.remind_fired = true;
       n.updated_at = nowISO();
@@ -710,7 +757,9 @@
       changed = true;
       // 超过 12 小时才打开 APP：视为错过的提醒，静默标记，避免一次弹出大量通知
       if (now - t < 12 * 3600 * 1000) {
-        showNotification(n.title || '笔记提醒', truncate(n.body, 80) || '你设置的提醒时间到了', n.id);
+        var sub = truncate(n.body, 80);
+        if (!sub) sub = (Number(n.lead) ? leadLabel(n.lead) + ' · ' : '') + '事项时间 ' + fmtTime(n.remind_at);
+        showNotification(n.title || '日程提醒', sub, n.id);
       }
     });
     if (changed) { saveLocal(); schedulePush(); render(); }
@@ -820,6 +869,7 @@
   function visibleNotes() {
     var q = state.query.trim().toLowerCase();
     var list = state.notes.filter(function (n) { return !n.deleted; });
+    if (state.activeBoard) list = list.filter(function (n) { return n.cat === state.activeBoard; });
     if (state.activeTag) list = list.filter(function (n) { return n.tags.indexOf(state.activeTag) >= 0; });
     if (q) {
       list = list.filter(function (n) {
@@ -827,6 +877,7 @@
       });
     }
     return list.sort(function (a, b) {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0);
     });
   }
@@ -841,21 +892,30 @@
       .map(function (t) { return { tag: t, count: map[t] }; });
   }
 
+  var PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v5"/></svg>';
+
   function cardHtml(n) {
+    var b = boardOf(n.cat);
+    var board = b ? '<span class="chip board">' + escapeHtml(b.name) + '</span>' : '';
     var tags = n.tags.map(function (t) {
       return '<span class="chip tag">' + escapeHtml(t) + '</span>';
     }).join('');
     var remind = '';
     if (n.remind_at) {
       remind = '<span class="chip remind' + (n.remind_fired ? ' done' : '') + '">' +
-        (n.remind_fired ? '提醒已过 ' : '提醒 ') + escapeHtml(fmtTime(n.remind_at)) + '</span>';
+        (n.remind_fired ? '提醒已过 ' : '提醒 ') + escapeHtml(fmtTime(n.remind_at)) +
+        (Number(n.lead) ? ' · ' + escapeHtml(leadLabel(n.lead)) : '') + '</span>';
     }
     var excerpt = truncate(n.body, 90);
-    return '<li class="note-card' + (n.id === state.editingId ? ' active' : '') + '" data-id="' + n.id + '">' +
-      '<div class="nc-head"><h3>' + (escapeHtml(n.title) || '无标题') + '</h3>' +
+    var foot = (board || tags || remind) ? '<div class="nc-foot">' + board + tags + remind + '</div>' : '';
+    return '<li class="note-card' + (n.id === state.editingId ? ' active' : '') +
+      (b ? ' has-board' : '') + (n.pinned ? ' pinned' : '') + '" data-id="' + n.id + '"' +
+      (b ? ' style="--bc:' + b.color + '"' : '') + '>' +
+      '<div class="nc-head">' + (n.pinned ? '<span class="nc-pin">' + PIN_SVG + '</span>' : '') +
+      '<h3>' + (escapeHtml(n.title) || '无标题') + '</h3>' +
       '<span class="nc-time">' + escapeHtml(fmtTime(n.updated_at)) + '</span></div>' +
       '<p class="nc-excerpt' + (excerpt ? '' : ' is-empty') + '">' + (escapeHtml(excerpt) || '无正文') + '</p>' +
-      '<div class="nc-foot">' + tags + remind + '</div>' +
+      foot +
       '</li>';
   }
 
@@ -863,10 +923,42 @@
     var list = visibleNotes();
     el.noteList.innerHTML = list.map(cardHtml).join('');
     el.emptyState.hidden = list.length > 0;
-    var hasFilter = !!state.query.trim() || !!state.activeTag;
+    var hasFilter = !!state.query.trim() || !!state.activeTag || !!state.activeBoard;
     el.listStat.textContent = hasFilter
       ? '筛选到 ' + list.length + ' 条'
       : '共 ' + list.length + ' 条笔记';
+  }
+
+  // 板块筛选条：只展示有笔记的板块
+  function renderBoardFilter() {
+    var counts = {};
+    state.notes.forEach(function (n) {
+      if (n.deleted || !n.cat) return;
+      counts[n.cat] = (counts[n.cat] || 0) + 1;
+    });
+    var used = BOARDS.filter(function (b) { return counts[b.id]; });
+    if (!used.length) {
+      state.activeBoard = '';
+      el.boardBar.hidden = true;
+      el.boardBar.innerHTML = '';
+      return;
+    }
+    el.boardBar.hidden = false;
+    el.boardBar.innerHTML = used.map(function (b) {
+      return '<button class="board-chip' + (b.id === state.activeBoard ? ' on' : '') + '" data-board="' + b.id +
+        '" style="--bc:' + b.color + '" type="button"><span class="bc-dot"></span>' +
+        escapeHtml(b.name) + ' ' + counts[b.id] + '</button>';
+    }).join('');
+  }
+
+  // 编辑器里的板块选择（含「无」）
+  function renderBoardPick(cur) {
+    var html = '<button class="board-pick-chip' + (!cur ? ' on' : '') + '" data-board="" type="button">无</button>';
+    html += BOARDS.map(function (b) {
+      return '<button class="board-pick-chip' + (cur === b.id ? ' on' : '') + '" data-board="' + b.id +
+        '" style="--bc:' + b.color + '" type="button"><span class="bc-dot"></span>' + escapeHtml(b.name) + '</button>';
+    }).join('');
+    el.boardPick.innerHTML = html;
   }
 
   function renderTags() {
@@ -927,7 +1019,9 @@
         var show = Math.min(items.length, 4);
         var html = '';
         for (var j = 0; j < show; j++) {
-          html += '<span class="cal-dot' + (items[j].remind_fired ? ' done' : '') + '"></span>';
+          var bj = boardOf(items[j].cat);
+          html += '<span class="cal-dot' + (items[j].remind_fired ? ' done' : '') + '"' +
+            (bj ? ' style="--bc:' + bj.color + '"' : '') + '></span>';
         }
         if (items.length > show) html += '<span class="cal-dot more">+' + (items.length - show) + '</span>';
         dots = '<span class="cal-dots">' + html + '</span>';
@@ -961,12 +1055,68 @@
     el.calAgenda.innerHTML = list.map(function (n) {
       var d = new Date(n.remind_at);
       var hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      var b = boardOf(n.cat);
       var sub = truncate(n.body, 30) || (n.tags.length ? '#' + n.tags.join(' #') : '');
-      return '<li class="cal-item' + (n.remind_fired ? ' past' : '') + '" data-id="' + n.id + '">' +
+      return '<li class="cal-item' + (n.remind_fired ? ' past' : '') + '" data-id="' + n.id + '"' +
+        (b ? ' style="--bc:' + b.color + '"' : '') + '>' +
         '<span class="ci-time">' + hm + '</span>' +
         '<div class="ci-main"><h4>' + (escapeHtml(n.title) || '无标题') + '</h4>' +
-        (sub ? '<p>' + escapeHtml(sub) + '</p>' : '') + '</div></li>';
+        (sub ? '<p>' + escapeHtml(sub) + '</p>' : '') + '</div>' +
+        (b ? '<span class="ci-board">' + escapeHtml(b.name) + '</span>' : '') + '</li>';
     }).join('');
+  }
+
+  /* ---- 当日日程·放大查看 ---- */
+
+  function openDaySheet() {
+    el.daySheet.hidden = false;
+    el.dayMask.hidden = false;
+    renderDaySheet();
+  }
+
+  function closeDaySheet() {
+    el.daySheet.hidden = true;
+    el.dayMask.hidden = true;
+  }
+
+  function renderDaySheet() {
+    var key = state.calSelected;
+    var list = remindMap()[key] || [];
+    var p = key.split('-');
+    var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var wd = '日一二三四五六'.charAt(dt.getDay());
+    el.dayTitle.textContent = (dt.getMonth() + 1) + '月' + dt.getDate() + '日 周' + wd;
+
+    if (!list.length) {
+      el.dayList.innerHTML = '<li class="cal-empty">这一天没有日程，可点下方按钮新建</li>';
+      return;
+    }
+
+    el.dayList.innerHTML = list.map(function (n) {
+      var d = new Date(n.remind_at);
+      var hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      var b = boardOf(n.cat);
+      var body = truncate(n.body, 140);
+      var lead = Number(n.lead) ? '<span class="ci-lead">' + escapeHtml(leadLabel(n.lead)) + '提醒</span>' : '';
+      return '<li class="cal-item big' + (n.remind_fired ? ' past' : '') + '" data-id="' + n.id + '"' +
+        (b ? ' style="--bc:' + b.color + '"' : '') + '>' +
+        '<span class="ci-time">' + hm + '</span>' +
+        '<div class="ci-main"><h4>' + (escapeHtml(n.title) || '无标题') + '</h4>' +
+        '<div class="ci-tags">' + (b ? '<span class="ci-board">' + escapeHtml(b.name) + '</span>' : '') + lead + '</div>' +
+        (body ? '<p>' + escapeHtml(body) + '</p>' : '') + '</div></li>';
+    }).join('');
+  }
+
+  // 在选中日期新建一条带该日提醒的笔记
+  function newNoteOnDay() {
+    var note = createNote();
+    var d = new Date(state.calSelected + 'T09:00');
+    if (!isNaN(d.getTime())) note.remind_at = d.toISOString();
+    state.notes.push(note);
+    saveLocal();
+    closeDaySheet();
+    openEditor(note.id);
+    toast('已新建 ' + state.calSelected + ' 的日程，记得填写内容');
   }
 
   // 根据 listMode 切换「列表 / 日历」两套 UI 的显示
@@ -984,6 +1134,7 @@
 
     if (cal) {
       el.tagBar.hidden = true;
+      el.boardBar.hidden = true;
       el.emptyState.hidden = true;
     } else {
       el.emptyState.hidden = visibleNotes().length > 0;
@@ -1014,6 +1165,7 @@
 
   function render() {
     renderTags();
+    renderBoardFilter();
     renderList();
     renderCalendar();
     syncListMode();
@@ -1112,8 +1264,11 @@
     el.editTitle.value = note ? note.title : '';
     el.editBody.value = note ? note.body : '';
     el.editTags.value = note ? note.tags.join(' ') : '';
+    renderBoardPick(note ? note.cat : '');
     el.editRemind.value = note && note.remind_at ? toLocalInput(note.remind_at) : '';
+    el.editLead.value = String(note ? (Number(note.lead) || 0) : 0);
     el.btnDelete.hidden = !note;
+    updatePinBtn(note);
     renderRemindHint(note);
 
     if (note) {
@@ -1128,13 +1283,21 @@
     if (!note) setTimeout(function () { el.editTitle.focus(); }, 60);
   }
 
+  function updatePinBtn(note) {
+    el.btnPin.classList.toggle('on', !!(note && note.pinned));
+    el.btnPin.hidden = !note;
+  }
+
   function renderRemindHint(note) {
     var v = el.editRemind.value;
     if (!v) { el.remindHint.textContent = note && note.remind_fired ? '提醒已触发' : '未设置提醒'; return; }
     var d = new Date(v);
     if (isNaN(d.getTime())) { el.remindHint.textContent = ''; return; }
-    var past = d.getTime() <= Date.now();
-    el.remindHint.textContent = past ? '所选时间已过，保存后会立即提醒' : '将于 ' + fmtFull(d.toISOString()) + ' 提醒' +
+    var lead = Number(el.editLead.value) || 0;
+    var eff = new Date(d.getTime() - lead * 60000);
+    var past = eff.getTime() <= Date.now();
+    el.remindHint.textContent = (lead ? leadLabel(lead) + '，' : '') +
+      (past ? '提醒时间已过，保存后会立即提醒' : '将于 ' + fmtFull(eff.toISOString()) + ' 提醒') +
       (notifyPermission() === 'granted' ? '' : '（尚未开启通知权限，将显示页面内提示）');
   }
 
@@ -1157,6 +1320,7 @@
     var title = el.editTitle.value.trim();
     var body = el.editBody.value;
     var tags = parseTags(el.editTags.value);
+    var lead = Number(el.editLead.value) || 0;
     var remindInput = el.editRemind.value;
     var remindAt = null;
     if (remindInput) {
@@ -1165,14 +1329,16 @@
     }
 
     var changed = note.title !== title || note.body !== body ||
-      note.tags.join(' ') !== tags.join(' ') || (note.remind_at || '') !== (remindAt || '');
-    if (note.remind_at !== remindAt) note.remind_fired = false;
+      note.tags.join(' ') !== tags.join(' ') || (note.remind_at || '') !== (remindAt || '') ||
+      (Number(note.lead) || 0) !== lead;
+    if (note.remind_at !== remindAt || (Number(note.lead) || 0) !== lead) note.remind_fired = false;
 
     if (!changed) { if (closeIt) pruneBlank(); return note; }
 
     note.title = title;
     note.body = body;
     note.tags = tags;
+    note.lead = lead;
     note.remind_at = remindAt;
     note.updated_at = nowISO();
     note.dirty = true;
@@ -1361,6 +1527,14 @@
       render();
     });
 
+    el.boardBar.addEventListener('click', function (e) {
+      var chip = e.target.closest('.board-chip');
+      if (!chip) return;
+      var bid = chip.getAttribute('data-board');
+      state.activeBoard = state.activeBoard === bid ? '' : bid;
+      render();
+    });
+
     // 列表 / 日历 视图切换
     el.btnViewList.addEventListener('click', function () { setListMode('list'); });
     el.btnViewCalendar.addEventListener('click', function () { setListMode('calendar'); });
@@ -1388,11 +1562,58 @@
       openEditor(item.getAttribute('data-id'));
     });
 
+    // 当日日程放大查看
+    el.btnExpandDay.addEventListener('click', openDaySheet);
+    el.btnCloseDay.addEventListener('click', closeDaySheet);
+    el.dayMask.addEventListener('click', closeDaySheet);
+    el.dayList.addEventListener('click', function (e) {
+      var item = e.target.closest('.cal-item');
+      if (!item) return;
+      closeDaySheet();
+      openEditor(item.getAttribute('data-id'));
+    });
+    el.btnAddDay.addEventListener('click', newNoteOnDay);
+
     // 编辑器
     el.btnBack.addEventListener('click', backToList);
     el.editTitle.addEventListener('input', queueAutoSave);
     el.editBody.addEventListener('input', queueAutoSave);
     el.editTags.addEventListener('input', queueAutoSave);
+    el.boardPick.addEventListener('click', function (e) {
+      var chip = e.target.closest('.board-pick-chip');
+      if (!chip) return;
+      var note = findNote(state.editingId);
+      if (!note) return;
+      var bid = chip.getAttribute('data-board') || '';
+      bid = boardOf(bid) ? bid : '';
+      if ((note.cat || '') === bid) return;
+      note.cat = bid;
+      note.updated_at = nowISO();
+      note.dirty = true;
+      saveLocal();
+      renderBoardPick(bid);
+      render();
+      setSyncUI();
+      schedulePush();
+    });
+    el.btnPin.addEventListener('click', function () {
+      var note = findNote(state.editingId);
+      if (!note) { toast('请先新建或选择一条笔记'); return; }
+      note.pinned = !note.pinned;
+      note.updated_at = nowISO();
+      note.dirty = true;
+      saveLocal();
+      updatePinBtn(note);
+      render();
+      setSyncUI();
+      schedulePush();
+      toast(note.pinned ? '已置顶' : '已取消置顶');
+    });
+    el.editLead.addEventListener('change', function () {
+      var note = findNote(state.editingId);
+      renderRemindHint(note);
+      queueAutoSave();
+    });
     el.editRemind.addEventListener('change', function () {
       var note = findNote(state.editingId);
       if (el.editRemind.value) {

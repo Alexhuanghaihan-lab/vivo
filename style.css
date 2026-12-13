@@ -343,7 +343,7 @@ body { padding-bottom: 0; }
 .cal-cell.selected.muted { opacity: .75; }
 
 .cal-dots { display: flex; align-items: center; gap: 3px; height: 6px; }
-.cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--bc, var(--accent)); }
 .cal-dot.done { background: var(--muted); }
 .cal-dot.more { width: auto; height: auto; border-radius: 0; background: none; font-size: 10px; line-height: 1; color: var(--accent); }
 .cal-cell.selected .cal-dot { background: rgba(255, 255, 255, .92); }
@@ -354,7 +354,12 @@ body { padding-bottom: 0; }
   margin: 16px 2px 8px;
   font-size: 13px;
   color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
+.cal-agenda-head .mini-btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
 .cal-agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 
 .cal-item {
@@ -807,6 +812,162 @@ html[data-theme="dark"] .chip.remind { background: #33260f; color: #ffb454; }
   word-break: break-word;
 }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* ---------- 板块筛选条 ---------- */
+.boardbar {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 8px 14px 2px;
+  overflow-x: auto;
+  background: var(--surface);
+  scrollbar-width: none;
+}
+.boardbar::-webkit-scrollbar { display: none; }
+
+.board-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+  transition: .15s ease;
+}
+.board-chip:active { transform: scale(.96); }
+.board-chip.on {
+  border-color: var(--bc, var(--accent));
+  color: var(--bc, var(--accent));
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--bc, var(--accent));
+}
+.bc-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bc, var(--accent));
+}
+
+/* ---------- 编辑器：板块选择 ---------- */
+.board-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.board-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13px;
+  transition: .15s ease;
+}
+.board-pick-chip:active { transform: scale(.96); }
+.board-pick-chip.on {
+  border-color: var(--bc, var(--accent));
+  color: var(--bc, var(--accent));
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--bc, var(--accent));
+}
+
+/* ---------- 编辑器：提前提醒下拉 ---------- */
+.lead-select {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b919b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--text);
+}
+.lead-select:focus { border-color: var(--accent); }
+
+/* ---------- 编辑器：置顶按钮 ---------- */
+.pin-btn { color: var(--muted); }
+.pin-btn.on { color: var(--accent); background: var(--accent-soft); }
+.pin-btn.on svg { fill: var(--accent); }
+
+/* ---------- 卡片：板块 / 置顶 ---------- */
+.note-card.has-board { border-left: 4px solid var(--bc, transparent); }
+.chip.board {
+  background: var(--surface);
+  color: var(--bc, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--bc, var(--accent));
+}
+.nc-pin {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  color: var(--accent);
+}
+.nc-pin svg { width: 15px; height: 15px; fill: currentColor; stroke-width: 1.4; }
+
+/* ---------- 日历日程：板块色条 / 板块标签 ---------- */
+.cal-item { border-left: 3px solid var(--bc, transparent); }
+.cal-item .ci-board {
+  flex: none;
+  align-self: center;
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--bc, var(--accent));
+  color: #fff;
+}
+
+/* ---------- 当日日程·放大查看 ---------- */
+.day-sheet { max-height: 86dvh; }
+.day-body { display: flex; flex-direction: column; gap: 12px; }
+.day-agenda { flex: 1 1 auto; }
+.day-body .primary-btn { flex: none; width: 100%; height: 44px; }
+
+.ci-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.ci-lead {
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #fff4e5;
+  color: #b25f00;
+}
+html[data-theme="dark"] .ci-lead { background: #33260f; color: #ffb454; }
+
+.cal-item.big { align-items: flex-start; padding: 14px; gap: 12px; }
+.cal-item.big .ci-time {
+  min-width: 58px;
+  padding: 6px 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.cal-item.big .ci-main h4 { font-size: 16.5px; white-space: normal; }
+.cal-item.big .ci-main p {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: normal;
+}
 
 /* ==========================================================================
    宽屏（Windows 电脑浏览器 / 平板横屏）：左右双栏
