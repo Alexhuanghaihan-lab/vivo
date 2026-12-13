@@ -53,7 +53,8 @@
 
   var LS = {
     notes: 'jianji.notes',
-    code: 'jianji.syncCode',
+    account: 'jianji.account',   // 登录的手机号
+    secret: 'jianji.secret',     // 登录密码（本机保存，用于下次自动登录）
     lastSync: 'jianji.lastSync',
     theme: 'jianji.theme',
     push: 'jianji.pushEnabled'
@@ -104,7 +105,8 @@
     sheet: $('sheet'),
     sheetMask: $('sheetMask'),
     btnCloseSheet: $('btnCloseSheet'),
-    syncCodeInput: $('syncCodeInput'),
+    accountPhone: $('accountPhone'),
+    accountPassword: $('accountPassword'),
     cloudState: $('cloudState'),
     notifyState: $('notifyState'),
     envState: $('envState'),
@@ -131,7 +133,8 @@
     editingId: null,
     query: '',
     activeTag: '',
-    syncCode: '',
+    account: '',          // 已登录手机号
+    secret: '',           // 已登录密码（仅存本机，用于自动登录）
     userKey: '',
     cryptoKey: null,
     cryptoOK: true,
@@ -296,7 +299,8 @@
     state.notes = list.map(normalizeNote).filter(Boolean);
     if (!Array.isArray(list) || state.notes.length !== list.length) saveLocal();
     state.lastSync = parseInt(lsGet(LS.lastSync, '0'), 10) || 0;
-    state.syncCode = lsGet(LS.code, '') || '';
+    state.account = lsGet(LS.account, '') || '';
+    state.secret = lsGet(LS.secret, '') || '';
     state.pushEnabled = lsGet(LS.push, '') === '1';
     el.pushToggle.checked = state.pushEnabled;
   }
@@ -371,7 +375,7 @@
     });
   }
 
-  /* ---- 同步码 → user_key / 加密密钥 ---- */
+  /* ---- 账号（手机号）→ user_key / 密码 → 加密密钥 ---- */
 
   function fallbackHash(str) {
     var h1 = 0x811c9dc5, h2 = 0x1000193;
@@ -382,9 +386,9 @@
     return ('np' + h1.toString(16) + h2.toString(16)).padEnd(40, '0');
   }
 
-  function userKeyOf(code) {
+  function sha256Hex(str) {
     if (window.crypto && crypto.subtle) {
-      return crypto.subtle.digest('SHA-256', new TextEncoder().encode('jianji|' + code))
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str))
         .then(function (buf) {
           return Array.prototype.map.call(new Uint8Array(buf), function (b) {
             return b.toString(16).padStart(2, '0');
@@ -392,16 +396,22 @@
         });
     }
     state.cryptoOK = false;
-    return Promise.resolve(fallbackHash('jianji|' + code));
+    return Promise.resolve(fallbackHash(str));
   }
 
-  function deriveKey(code) {
+  // 账号命名空间：只由手机号决定 —— 同一手机号在任意设备共享同一批云端记录
+  function accountKey(phone) {
+    return sha256Hex('jianji-acct|' + phone);
+  }
+
+  // 内容加密密钥：由「密码 + 手机号」派生 —— 密码不正确就无法解密云端内容
+  function deriveKey(password, phone) {
     if (!(window.crypto && crypto.subtle)) { state.cryptoOK = false; return Promise.resolve(null); }
     var enc = new TextEncoder();
-    return crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey'])
+    return crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey'])
       .then(function (base) {
         return crypto.subtle.deriveKey(
-          { name: 'PBKDF2', salt: enc.encode('jianji-notepad-v1'), iterations: 120000, hash: 'SHA-256' },
+          { name: 'PBKDF2', salt: enc.encode('jianji-acct|' + phone), iterations: 120000, hash: 'SHA-256' },
           base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
         );
       });
@@ -552,44 +562,52 @@
     state.pushTimer = setTimeout(function () { syncNow('auto'); }, CONFIG.PUSH_DEBOUNCE_MS);
   }
 
-  function connectCloud(code) {
-    var trimmed = String(code || '').trim();
-    if (trimmed.length < 6) { toast('同步码至少 6 位'); return Promise.resolve(false); }
+  // 登录 / 注册：首次登录即完成注册（该手机号下若已有数据会被拉取回来）
+  function connectAccount(phone, password) {
+    var p = String(phone || '').trim();
+    var pw = String(password || '');
+    if (!/^1[3-9]\d{9}$/.test(p)) { toast('请输入正确的 11 位手机号'); return Promise.resolve(false); }
+    if (pw.length < 6) { toast('密码至少 6 位'); return Promise.resolve(false); }
     if (!cloudConfigured()) { toast('请先在 script.js 顶部填写 Supabase 配置'); return Promise.resolve(false); }
 
-    return userKeyOf(trimmed).then(function (key) {
-      state.syncCode = trimmed;
+    return accountKey(p).then(function (key) {
+      state.account = p;
+      state.secret = pw;
       state.userKey = key;
-      return deriveKey(trimmed);
+      return deriveKey(pw, p);
     }).then(function (k) {
       state.cryptoKey = k;
-      lsSet(LS.code, trimmed);
+      lsSet(LS.account, p);
+      lsSet(LS.secret, pw);
+      // 本机现有笔记视为待上传：首次登录即把它们归入该账号
       state.notes.forEach(function (n) { n.dirty = true; });
       saveLocal();
       refreshSheet();
-      toast('同步已启用，正在拉取云端数据…');
+      toast('已登录，正在同步该账号的数据…');
       return syncNow('connect');
     });
   }
 
-  function disconnectCloud() {
-    state.syncCode = '';
+  function disconnectAccount() {
+    state.account = '';
+    state.secret = '';
     state.userKey = '';
     state.cryptoKey = null;
     state.lastSync = 0;
-    lsDel(LS.code);
+    lsDel(LS.account);
+    lsDel(LS.secret);
     lsDel(LS.lastSync);
     refreshSheet();
     setSyncUI();
-    toast('已退出同步，本机数据保留');
+    toast('已退出登录，本机数据保留');
   }
 
   function initCloud() {
     if (!cloudConfigured()) { state.cryptoOK = true; return Promise.resolve(); }
-    if (!state.syncCode) return Promise.resolve();
-    return userKeyOf(state.syncCode).then(function (key) {
+    if (!state.account || !state.secret) return Promise.resolve();
+    return accountKey(state.account).then(function (key) {
       state.userKey = key;
-      return deriveKey(state.syncCode);
+      return deriveKey(state.secret, state.account);
     }).then(function (k) {
       state.cryptoKey = k;
       return syncNow('init', { silent: true });
@@ -1004,10 +1022,14 @@
     el.btnSync.classList.toggle('spinning', !!(phase === 'syncing' || state.syncing));
   }
 
+  function maskPhone(p) {
+    return p && p.length === 11 ? p.slice(0, 3) + '****' + p.slice(7) : (p || '');
+  }
+
   function refreshSheet() {
     var cloud = cloudConfigured()
-      ? '云端：已配置（' + String(CONFIG.SUPABASE_URL).replace(/^https:\/\//, '') + '）<br>同步码：' +
-        (state.userKey ? '已启用，密钥指纹 ' + state.userKey.slice(0, 8) + '…' : '未设置') +
+      ? '云端：已配置（' + String(CONFIG.SUPABASE_URL).replace(/^https:\/\//, '') + '）<br>账号：' +
+        (state.userKey ? '已登录 ' + maskPhone(state.account) : '未登录') +
         '<br>上次同步：' + (state.lastSync ? fmtFull(new Date(state.lastSync).toISOString()) : '尚未同步')
       : '未检测到 Supabase 配置，当前为纯本地模式。请在 script.js 顶部填写 SUPABASE_URL 与 SUPABASE_ANON_KEY。';
     if (cloudConfigured() && !state.cryptoOK) {
@@ -1167,7 +1189,8 @@
   function openSheet() {
     el.sheet.hidden = false;
     el.sheetMask.hidden = false;
-    el.syncCodeInput.value = state.syncCode || '';
+    el.accountPhone.value = state.account || '';
+    el.accountPassword.value = '';
     refreshSheet();
   }
 
@@ -1385,14 +1408,17 @@
 
     // 设置面板
     el.btnConnect.addEventListener('click', function () {
-      connectCloud(el.syncCodeInput.value);
+      connectAccount(el.accountPhone.value, el.accountPassword.value);
+    });
+    el.accountPassword.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); connectAccount(el.accountPhone.value, el.accountPassword.value); }
     });
     el.btnDisconnect.addEventListener('click', function () {
-      if (!state.userKey) { toast('当前未启用同步'); return; }
-      if (window.confirm('退出同步不会删除本机数据，但会停止云端同步。继续？')) disconnectCloud();
+      if (!state.userKey) { toast('当前未登录'); return; }
+      if (window.confirm('退出登录不会删除本机数据，但会停止云端同步。继续？')) disconnectAccount();
     });
     el.btnForceSync.addEventListener('click', function () {
-      if (!state.userKey) { toast('请先启用同步'); return; }
+      if (!state.userKey) { toast('请先使用手机号登录'); return; }
       syncNow('manual');
     });
     el.btnNotify.addEventListener('click', requestNotifyPermission);
@@ -1484,8 +1510,8 @@
       setTimeout(function () {
         toast('提示：以 file:// 打开时仅本地功能可用。要使用同步与提醒，请部署到 https 后访问。', 6000);
       }, 1500);
-    } else if (cloudConfigured() && !state.syncCode) {
-      setTimeout(function () { toast('请点击右上角设置，填写同步码以启用云端同步', 4000); }, 1200);
+    } else if (cloudConfigured() && !state.account) {
+      setTimeout(function () { toast('请点击右上角设置，用手机号登录以启用云端同步', 4000); }, 1200);
     }
   }
 

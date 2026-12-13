@@ -148,18 +148,22 @@
 
   <div class="sheet-body">
     <div class="card">
-      <h3>云端同步</h3>
+      <h3>账号登录</h3>
       <p class="hint" id="cloudState"></p>
       <div class="field-row">
-        <label for="syncCodeInput">同步码</label>
-        <input id="syncCodeInput" type="password" placeholder="至少 6 位，手机与电脑填同一个" autocomplete="off">
+        <label for="accountPhone">手机号</label>
+        <input id="accountPhone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="username">
+      </div>
+      <div class="field-row">
+        <label for="accountPassword">密码</label>
+        <input id="accountPassword" type="password" placeholder="至少 6 位" autocomplete="current-password">
       </div>
       <div class="btn-row">
-        <button id="btnConnect" class="primary-btn" type="button">启用同步</button>
-        <button id="btnDisconnect" class="mini-btn" type="button">退出同步</button>
+        <button id="btnConnect" class="primary-btn" type="button">登录 / 注册</button>
+        <button id="btnDisconnect" class="mini-btn" type="button">退出登录</button>
         <button id="btnForceSync" class="mini-btn" type="button">立即同步</button>
       </div>
-      <p class="hint">同步码即密码：云端只保存密文，忘记同步码将无法解密历史数据。</p>
+      <p class="hint">同一手机号 + 密码在任意设备登录即可同步；首次登录即自动注册。数据端到端加密，云端只存密文，忘记密码无法找回。</p>
     </div>
 
     <div class="card">

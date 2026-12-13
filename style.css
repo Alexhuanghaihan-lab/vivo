@@ -687,7 +687,7 @@ html[data-theme="dark"] .chip.remind { background: #33260f; color: #ffb454; }
 }
 .card h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
 .card .field-row { border-top: none; padding: 10px 0 0; }
-.card .field-row label { width: auto; }
+.card .field-row label { width: auto; min-width: 48px; }
 .card .hint { margin-bottom: 4px; }
 
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
