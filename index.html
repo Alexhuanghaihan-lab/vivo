@@ -50,7 +50,12 @@
 
     <!-- 笔记列表 -->
     <section id="paneList" class="pane pane-list">
-      <div class="search-row">
+      <div class="view-switch" role="tablist" aria-label="视图切换">
+        <button id="btnViewList" class="view-switch-btn on" type="button" role="tab" aria-selected="true">列表</button>
+        <button id="btnViewCalendar" class="view-switch-btn" type="button" role="tab" aria-selected="false">日历</button>
+      </div>
+
+      <div id="searchRow" class="search-row">
         <div class="search-box">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input id="searchInput" type="search" placeholder="搜索标题、正文或标签" autocomplete="off">
@@ -67,6 +72,27 @@
       <div id="emptyState" class="empty" hidden>
         <p class="empty-title">暂无笔记</p>
         <p class="hint">点击右下角「+」新建第一条</p>
+      </div>
+
+      <!-- 日历视图：按月展示带提醒的日程，点选某天后在下方列出当日安排 -->
+      <div id="calendarView" class="calendar" hidden>
+        <div class="cal-head">
+          <button id="calPrev" class="icon-btn cal-nav" type="button" aria-label="上个月">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button id="calTitle" class="cal-title" type="button" title="回到今天"></button>
+          <button id="calNext" class="icon-btn cal-nav" type="button" aria-label="下个月">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div class="cal-weekdays" aria-hidden="true">
+          <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+        <div class="cal-agenda-head">
+          <span id="calAgendaTitle"></span>
+        </div>
+        <ul id="calAgenda" class="cal-agenda"></ul>
       </div>
     </section>
 

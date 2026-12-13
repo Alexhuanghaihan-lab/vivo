@@ -1,6 +1,6 @@
 {
   "name": "简记 · 跨端记事本",
-  "short_name": "简记",
+  "short_name": "简记笔记",
   "description": "轻量跨端记事本：离线可用、云端同步、定时提醒",
   "lang": "zh-CN",
   "dir": "ltr",

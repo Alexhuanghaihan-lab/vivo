@@ -74,6 +74,16 @@
     tagBar: $('tagBar'),
     searchInput: $('searchInput'),
     btnClearSearch: $('btnClearSearch'),
+    searchRow: $('searchRow'),
+    btnViewList: $('btnViewList'),
+    btnViewCalendar: $('btnViewCalendar'),
+    calendarView: $('calendarView'),
+    calPrev: $('calPrev'),
+    calNext: $('calNext'),
+    calTitle: $('calTitle'),
+    calGrid: $('calGrid'),
+    calAgendaTitle: $('calAgendaTitle'),
+    calAgenda: $('calAgenda'),
     statusBar: $('statusBar'),
     statusText: $('statusText'),
     statusTime: $('statusTime'),
@@ -113,7 +123,11 @@
 
   var state = {
     notes: [],            // 本地全量笔记（含删除墓碑）
-    view: 'list',         // list | editor
+    view: 'list',         // list | editor（移动端控制显示哪一屏）
+    listMode: 'list',     // list | calendar（列表栏展示列表还是日历）
+    calYear: new Date().getFullYear(),
+    calMonth: new Date().getMonth(),
+    calSelected: todayKey(),
     editingId: null,
     query: '',
     activeTag: '',
@@ -190,6 +204,13 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
       'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+
+  // 日期键：本地时区的 YYYY-MM-DD，用于把日程归到某一天
+  function dayKey(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function todayKey() { return dayKey(new Date()); }
 
   function parseTags(raw) {
     return String(raw || '')
@@ -303,8 +324,17 @@
      5. 云端（Supabase REST）与加密
      ====================================================================== */
 
+  // 容错：URL 结尾带斜杠、或误填成 https://xxx.supabase.co/rest/v1/ 都能自动纠正
+  function supabaseBase() {
+    return String(CONFIG.SUPABASE_URL || '').trim()
+      .replace(/\/+$/, '')
+      .replace(/\/rest\/v1$/i, '')
+      .replace(/\/rest$/i, '')
+      .replace(/\/+$/, '');
+  }
+
   function cloudConfigured() {
-    var u = String(CONFIG.SUPABASE_URL || '').replace(/\/+$/, '');
+    var u = supabaseBase();
     var k = String(CONFIG.SUPABASE_ANON_KEY || '').trim();
     if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(u)) return false;
     if (!k || /在这里|你的/.test(k)) return false;
@@ -313,7 +343,7 @@
   }
 
   function restUrl(path) {
-    return String(CONFIG.SUPABASE_URL).replace(/\/+$/, '') + '/rest/v1/' + path;
+    return supabaseBase() + '/rest/v1/' + path;
   }
 
   function rest(path, opt) {
@@ -807,9 +837,144 @@
     }).join('');
   }
 
+  /* ---- 日历视图 ---- */
+
+  // 把带提醒的笔记按自然日分组：{ 'YYYY-MM-DD': [note, ...] }，组内按时间升序
+  function remindMap() {
+    var map = {};
+    state.notes.forEach(function (n) {
+      if (n.deleted || !n.remind_at) return;
+      var d = new Date(n.remind_at);
+      if (isNaN(d.getTime())) return;
+      var k = dayKey(d);
+      if (!map[k]) map[k] = [];
+      map[k].push(n);
+    });
+    Object.keys(map).forEach(function (k) {
+      map[k].sort(function (a, b) { return Date.parse(a.remind_at) - Date.parse(b.remind_at); });
+    });
+    return map;
+  }
+
+  function renderCalendar() {
+    if (state.listMode !== 'calendar') return;
+    var y = state.calYear, m = state.calMonth;   // m: 0-11
+    el.calTitle.textContent = y + '年' + (m + 1) + '月';
+
+    var map = remindMap();
+    var todayK = todayKey();
+
+    // 生成 6 行 × 7 列所需的日期格子（含上下月补位）
+    var cells = [];
+    var firstDow = new Date(y, m, 1).getDay();
+    var dim = new Date(y, m + 1, 0).getDate();
+    var prevDim = new Date(y, m, 0).getDate();
+    var i;
+    for (i = firstDow - 1; i >= 0; i--) {
+      cells.push({ d: prevDim - i, muted: true, date: new Date(y, m - 1, prevDim - i) });
+    }
+    for (i = 1; i <= dim; i++) cells.push({ d: i, muted: false, date: new Date(y, m, i) });
+    var tail = (7 - cells.length % 7) % 7;
+    for (i = 1; i <= tail; i++) cells.push({ d: i, muted: true, date: new Date(y, m + 1, i) });
+
+    el.calGrid.innerHTML = cells.map(function (c) {
+      var key = dayKey(c.date);
+      var items = map[key] || [];
+      var dots = '';
+      if (items.length) {
+        var show = Math.min(items.length, 4);
+        var html = '';
+        for (var j = 0; j < show; j++) {
+          html += '<span class="cal-dot' + (items[j].remind_fired ? ' done' : '') + '"></span>';
+        }
+        if (items.length > show) html += '<span class="cal-dot more">+' + (items.length - show) + '</span>';
+        dots = '<span class="cal-dots">' + html + '</span>';
+      }
+      var cls = 'cal-cell' + (c.muted ? ' muted' : '') +
+        (key === todayK ? ' today' : '') + (key === state.calSelected ? ' selected' : '');
+      return '<button class="' + cls + '" type="button" data-date="' + key + '" ' +
+        'aria-label="' + (c.date.getMonth() + 1) + '月' + c.d + '日' + (items.length ? '，' + items.length + ' 项日程' : '') + '">' +
+        '<span class="cal-day">' + c.d + '</span>' + dots + '</button>';
+    }).join('');
+
+    renderCalAgenda(map);
+  }
+
+  // 选中日期的日程清单
+  function renderCalAgenda(map) {
+    var key = state.calSelected;
+    var list = map[key] || [];
+    var p = key.split('-');
+    var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var wd = '日一二三四五六'.charAt(dt.getDay());
+
+    el.calAgendaTitle.textContent = (dt.getMonth() + 1) + '月' + dt.getDate() + '日 周' + wd +
+      (list.length ? ' · ' + list.length + ' 项日程' : '');
+
+    if (!list.length) {
+      el.calAgenda.innerHTML = '<li class="cal-empty">这一天没有日程，点右下角「+」新建并设置提醒</li>';
+      return;
+    }
+
+    el.calAgenda.innerHTML = list.map(function (n) {
+      var d = new Date(n.remind_at);
+      var hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      var sub = truncate(n.body, 30) || (n.tags.length ? '#' + n.tags.join(' #') : '');
+      return '<li class="cal-item' + (n.remind_fired ? ' past' : '') + '" data-id="' + n.id + '">' +
+        '<span class="ci-time">' + hm + '</span>' +
+        '<div class="ci-main"><h4>' + (escapeHtml(n.title) || '无标题') + '</h4>' +
+        (sub ? '<p>' + escapeHtml(sub) + '</p>' : '') + '</div></li>';
+    }).join('');
+  }
+
+  // 根据 listMode 切换「列表 / 日历」两套 UI 的显示
+  function syncListMode() {
+    var cal = state.listMode === 'calendar';
+    el.btnViewList.classList.toggle('on', !cal);
+    el.btnViewCalendar.classList.toggle('on', cal);
+    el.btnViewList.setAttribute('aria-selected', String(!cal));
+    el.btnViewCalendar.setAttribute('aria-selected', String(cal));
+
+    el.searchRow.hidden = cal;
+    el.listStat.hidden = cal;
+    el.noteList.hidden = cal;
+    el.calendarView.hidden = !cal;
+
+    if (cal) {
+      el.tagBar.hidden = true;
+      el.emptyState.hidden = true;
+    } else {
+      el.emptyState.hidden = visibleNotes().length > 0;
+    }
+  }
+
+  function setListMode(mode) {
+    if (state.listMode === mode) return;
+    state.listMode = mode;
+    render();
+  }
+
+  function shiftCalMonth(delta) {
+    var m = state.calMonth + delta;
+    var y = state.calYear + Math.floor(m / 12);
+    state.calYear = y;
+    state.calMonth = ((m % 12) + 12) % 12;
+    renderCalendar();
+  }
+
+  function backToToday() {
+    var now = new Date();
+    state.calYear = now.getFullYear();
+    state.calMonth = now.getMonth();
+    state.calSelected = todayKey();
+    renderCalendar();
+  }
+
   function render() {
     renderTags();
     renderList();
+    renderCalendar();
+    syncListMode();
   }
 
   function setSyncUI(phase) {
@@ -1144,6 +1309,33 @@
       var tag = chip.getAttribute('data-tag');
       state.activeTag = state.activeTag === tag ? '' : tag;
       render();
+    });
+
+    // 列表 / 日历 视图切换
+    el.btnViewList.addEventListener('click', function () { setListMode('list'); });
+    el.btnViewCalendar.addEventListener('click', function () { setListMode('calendar'); });
+
+    // 日历：月份切换 / 回到今天 / 选择某天 / 点日程进详情
+    el.calPrev.addEventListener('click', function () { shiftCalMonth(-1); });
+    el.calNext.addEventListener('click', function () { shiftCalMonth(1); });
+    el.calTitle.addEventListener('click', backToToday);
+    el.calGrid.addEventListener('click', function (e) {
+      var cell = e.target.closest('.cal-cell');
+      if (!cell) return;
+      var key = cell.getAttribute('data-date');
+      state.calSelected = key;
+      var p = key.split('-');
+      var y = Number(p[0]), m = Number(p[1]) - 1;
+      if (y !== state.calYear || m !== state.calMonth) {
+        state.calYear = y;
+        state.calMonth = m;
+      }
+      renderCalendar();
+    });
+    el.calAgenda.addEventListener('click', function (e) {
+      var item = e.target.closest('.cal-item');
+      if (!item) return;
+      openEditor(item.getAttribute('data-id'));
     });
 
     // 编辑器
