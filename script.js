@@ -105,14 +105,18 @@
     sheet: $('sheet'),
     sheetMask: $('sheetMask'),
     btnCloseSheet: $('btnCloseSheet'),
-    accountPhone: $('accountPhone'),
-    accountPassword: $('accountPassword'),
     cloudState: $('cloudState'),
     notifyState: $('notifyState'),
     envState: $('envState'),
-    btnConnect: $('btnConnect'),
+    btnOpenLogin: $('btnOpenLogin'),
     btnDisconnect: $('btnDisconnect'),
     btnForceSync: $('btnForceSync'),
+    // 登录门
+    loginGate: $('loginGate'),
+    gatePhone: $('gatePhone'),
+    gatePassword: $('gatePassword'),
+    gateSubmit: $('gateSubmit'),
+    gateSkip: $('gateSkip'),
     btnNotify: $('btnNotify'),
     btnTestNotify: $('btnTestNotify'),
     pushToggle: $('pushToggle'),
@@ -550,7 +554,7 @@
         setSyncUI();
         if (failedDecrypt && !state.decryptWarned) {
           state.decryptWarned = true;
-          toast('有云端笔记无法解密：同步码可能与另一端不一致', 5000);
+          toast('有云端笔记无法解密：登录密码可能与另一端不一致', 5000);
         }
         return true;
       });
@@ -582,10 +586,28 @@
       // 本机现有笔记视为待上传：首次登录即把它们归入该账号
       state.notes.forEach(function (n) { n.dirty = true; });
       saveLocal();
+      closeLoginGate();
       refreshSheet();
       toast('已登录，正在同步该账号的数据…');
       return syncNow('connect');
     });
+  }
+
+  // 云端是否可用：已配置 Supabase 且非本地文件打开
+  function cloudUsable() {
+    return cloudConfigured() && location.protocol !== 'file:';
+  }
+
+  function openLoginGate() {
+    if (!cloudUsable()) return;
+    el.loginGate.hidden = false;
+    el.gatePhone.value = state.account || '';
+    el.gatePassword.value = '';
+    setTimeout(function () { (state.account ? el.gatePassword : el.gatePhone).focus(); }, 80);
+  }
+
+  function closeLoginGate() {
+    el.loginGate.hidden = true;
   }
 
   function disconnectAccount() {
@@ -597,9 +619,11 @@
     lsDel(LS.account);
     lsDel(LS.secret);
     lsDel(LS.lastSync);
+    closeSheet();
     refreshSheet();
     setSyncUI();
     toast('已退出登录，本机数据保留');
+    openLoginGate();
   }
 
   function initCloud() {
@@ -743,7 +767,7 @@
   }
 
   function enablePush() {
-    if (!state.userKey) { toast('请先设置同步码并启用同步'); return Promise.resolve(false); }
+    if (!state.userKey) { toast('请先登录账号'); return Promise.resolve(false); }
     if (!pushSupported()) { toast('当前环境不支持后台推送（需 https 且浏览器支持 Push）'); return Promise.resolve(false); }
     if (!CONFIG.VAPID_PUBLIC_KEY) { toast('请在 script.js 中填写 VAPID_PUBLIC_KEY'); return Promise.resolve(false); }
     if (notifyPermission() !== 'granted') {
@@ -1003,7 +1027,7 @@
     if (!cloudConfigured()) {
       text = '本地模式 · 数据仅保存在本机（未配置 Supabase）';
     } else if (!state.userKey) {
-      text = '本地模式 · 请在设置中填写同步码以启用云端同步';
+      text = '未登录 · 点击设置登录后自动同步';
     } else if (!navigator.onLine) {
       text = '离线中 · ' + pending + ' 条待上传';
       cls = 'is-warn';
@@ -1036,6 +1060,11 @@
       cloud += '<br><strong>注意：当前环境不支持浏览器加密（需 https），云端内容将以明文形式存储。</strong>';
     }
     el.cloudState.innerHTML = cloud;
+
+    var loggedIn = !!state.userKey;
+    el.btnOpenLogin.hidden = loggedIn;
+    el.btnDisconnect.hidden = !loggedIn;
+    el.btnForceSync.hidden = !loggedIn;
 
     var perm = notifyPermission();
     el.notifyState.textContent = !notifySupported()
@@ -1189,8 +1218,6 @@
   function openSheet() {
     el.sheet.hidden = false;
     el.sheetMask.hidden = false;
-    el.accountPhone.value = state.account || '';
-    el.accountPassword.value = '';
     refreshSheet();
   }
 
@@ -1406,19 +1433,23 @@
       }
     });
 
+    // 登录门
+    el.gateSubmit.addEventListener('click', function () {
+      connectAccount(el.gatePhone.value, el.gatePassword.value);
+    });
+    el.gatePassword.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); connectAccount(el.gatePhone.value, el.gatePassword.value); }
+    });
+    el.gateSkip.addEventListener('click', function () { closeLoginGate(); });
+
     // 设置面板
-    el.btnConnect.addEventListener('click', function () {
-      connectAccount(el.accountPhone.value, el.accountPassword.value);
-    });
-    el.accountPassword.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); connectAccount(el.accountPhone.value, el.accountPassword.value); }
-    });
+    el.btnOpenLogin.addEventListener('click', function () { closeSheet(); openLoginGate(); });
     el.btnDisconnect.addEventListener('click', function () {
       if (!state.userKey) { toast('当前未登录'); return; }
       if (window.confirm('退出登录不会删除本机数据，但会停止云端同步。继续？')) disconnectAccount();
     });
     el.btnForceSync.addEventListener('click', function () {
-      if (!state.userKey) { toast('请先使用手机号登录'); return; }
+      if (!state.userKey) { toast('请先登录账号'); return; }
       syncNow('manual');
     });
     el.btnNotify.addEventListener('click', requestNotifyPermission);
@@ -1504,14 +1535,14 @@
       setSyncUI();
       refreshSheet();
       if (CONFIG.PUSH_AUTO && CONFIG.VAPID_PUBLIC_KEY && state.userKey && !state.pushEnabled) enablePush();
+      // 未登录：进入应用时先弹登录门，登录后即自动同步
+      if (cloudUsable() && !state.userKey) openLoginGate();
     });
 
     if (location.protocol === 'file:') {
       setTimeout(function () {
         toast('提示：以 file:// 打开时仅本地功能可用。要使用同步与提醒，请部署到 https 后访问。', 6000);
       }, 1500);
-    } else if (cloudConfigured() && !state.account) {
-      setTimeout(function () { toast('请点击右上角设置，用手机号登录以启用云端同步', 4000); }, 1200);
     }
   }
 

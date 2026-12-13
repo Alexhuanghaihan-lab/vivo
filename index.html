@@ -148,22 +148,14 @@
 
   <div class="sheet-body">
     <div class="card">
-      <h3>账号登录</h3>
+      <h3>账号</h3>
       <p class="hint" id="cloudState"></p>
-      <div class="field-row">
-        <label for="accountPhone">手机号</label>
-        <input id="accountPhone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="username">
-      </div>
-      <div class="field-row">
-        <label for="accountPassword">密码</label>
-        <input id="accountPassword" type="password" placeholder="至少 6 位" autocomplete="current-password">
-      </div>
       <div class="btn-row">
-        <button id="btnConnect" class="primary-btn" type="button">登录 / 注册</button>
+        <button id="btnOpenLogin" class="primary-btn" type="button">登录 / 注册</button>
         <button id="btnDisconnect" class="mini-btn" type="button">退出登录</button>
         <button id="btnForceSync" class="mini-btn" type="button">立即同步</button>
       </div>
-      <p class="hint">同一手机号 + 密码在任意设备登录即可同步；首次登录即自动注册。数据端到端加密，云端只存密文，忘记密码无法找回。</p>
+      <p class="hint">登录后自动云同步；同一手机号 + 密码在任意设备登录即可看到你的笔记。数据端到端加密，云端只存密文，忘记密码无法找回。</p>
     </div>
 
     <div class="card">
@@ -192,6 +184,28 @@
     </div>
   </div>
 </section>
+
+<!-- ============ 登录门（进入应用时） ============ -->
+<div id="loginGate" class="login-gate" hidden>
+  <div class="login-card">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>简记</h1>
+    </div>
+    <p class="login-sub">登录后自动云同步，同一账号在任意设备都能看到你的笔记</p>
+    <div class="field-row">
+      <label for="gatePhone">手机号</label>
+      <input id="gatePhone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="username">
+    </div>
+    <div class="field-row">
+      <label for="gatePassword">密码</label>
+      <input id="gatePassword" type="password" placeholder="至少 6 位" autocomplete="current-password">
+    </div>
+    <button id="gateSubmit" class="primary-btn login-submit" type="button">登录 / 注册</button>
+    <p class="hint" id="gateHint">首次登录即自动注册。数据端到端加密，云端只存密文，忘记密码无法找回。</p>
+    <button id="gateSkip" class="link-btn" type="button">暂不登录，先以本地模式使用</button>
+  </div>
+</div>
 
 <!-- ============ 轻提示 ============ -->
 <div id="toast" class="toast" hidden></div>
